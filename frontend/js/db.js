@@ -144,6 +144,9 @@ function _deriveState(row) {
   if (row.error_stage === "no_video") return "novideo";
   if (row.error_stage) return "failed";
   if (row.summary && row.processed_at) return "ready";
+  // Transcript-only mode: a stored transcript is the final output even when
+  // there is no AI summary.
+  if (row.transcript && row.processed_at) return "ready";
   // Processed, no summary, no error = a lecture the backend permanently
   // skipped (no audio stream / empty transcript) and marked done.
   // Distinct from "waiting" (enqueued, not yet run) so these don't show
@@ -166,7 +169,10 @@ function _queryAll(sql, params, db = _db) {
 function _getCourses(db = _db) {
   return _queryAll(`
     SELECT c.course_id AS course_id, c.title AS title, c.teacher AS teacher,
-           COUNT(CASE WHEN l.summary IS NOT NULL THEN 1 END) AS summary_count,
+           COUNT(CASE WHEN l.processed_at IS NOT NULL
+                       AND ((l.summary IS NOT NULL AND l.summary != '')
+                            OR (l.transcript IS NOT NULL AND l.transcript != ''))
+                 THEN 1 END) AS summary_count,
            COUNT(l.sub_id) AS total_count,
            MAX(l.processed_at) AS last_updated
     FROM courses c
@@ -197,7 +203,8 @@ function _lectureOrderKey(subTitle) {
 function _getLectures(courseId) {
   const rows = _queryAll(`
     SELECT sub_id, sub_title, date, summary, processed_at,
-           error_stage, error_msg, summary_model, transcript
+           error_stage, error_msg, summary_model, transcript,
+           substr(COALESCE(transcript, ''), 1, 160) AS transcript_preview
     FROM lectures WHERE course_id = ?
   `, [courseId]);
   return _sortLectureRows(rows).map((r) => {

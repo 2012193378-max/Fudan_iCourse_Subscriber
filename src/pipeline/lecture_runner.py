@@ -91,8 +91,20 @@ class LectureRunner:
         self._reporter.lecture_start(course_title, sub_title, date)
 
         existing = self._db.get_lecture(sub_id)
-        # ── Phase A — short-circuit if a summary already exists ─────────
-        if self._has_summary(existing):
+        # ── Phase A — short-circuit if the final output already exists ──
+        if config.TRANSCRIPT_ONLY:
+            # Transcript-only mode: a stored transcript is the final output;
+            # no PPT/OCR/LLM stages are run at all.
+            if existing and existing.get("transcript"):
+                self._reporter.info(
+                    f"    Transcript already exists "
+                    f"({len(existing['transcript'])} chars), skipping."
+                )
+                self._schedule_next(next_info)
+                self._db.mark_processed(sub_id)
+                self._db.clear_error(sub_id)
+                return None
+        elif self._has_summary(existing):
             self._reporter.lecture_skip_v2_done(
                 sub_title, len(existing["summary"])
             )
@@ -108,9 +120,12 @@ class LectureRunner:
         # ── Phase B — submit PPT pipeline (fetch + dedup, no OCR yet) ──
         # OCR is deferred (defer_ocr=True) so ASR in Phase D gets exclusive
         # CPU.  OCR will be submitted in Phase E (handle.drain()).
-        ppt_handle = self._ppt.submit(
-            self._client, course_id, sub_id, defer_ocr=True,
-        )
+        # Transcript-only mode skips the PPT pipeline completely.
+        ppt_handle = None
+        if not config.TRANSCRIPT_ONLY:
+            ppt_handle = self._ppt.submit(
+                self._client, course_id, sub_id, defer_ocr=True,
+            )
 
         # ── Phase C — schedule next lecture's prefetch ─────────────────
         # Done BEFORE ASR so the next audio download can start filling its
@@ -128,7 +143,23 @@ class LectureRunner:
             # only submitted at drain() time, so skipping it would leave
             # the pages 'pending' forever and force the retry run to redo
             # download + dedup from scratch.
-            ppt_handle.drain()
+            if ppt_handle is not None:
+                ppt_handle.drain()
+            return None
+
+        # ── Transcript-only mode: transcript is the final product ──────
+        if config.TRANSCRIPT_ONLY:
+            if not transcript.strip():
+                self._reporter.info("    Empty transcript, skipping.")
+                self._release_audio(sub_id)
+                self._db.mark_processed(sub_id)
+                self._db.clear_error(sub_id)
+                return None
+            self._db.mark_processed(sub_id)
+            self._db.clear_error(sub_id)
+            self._release_audio(sub_id)
+            elapsed = time.time() - t_start
+            self._reporter.lecture_done(course_title, sub_title, elapsed)
             return None
 
         # ── Phase E — drain remaining OCR work ─────────────────────────
@@ -190,6 +221,15 @@ class LectureRunner:
         if next_info is None:
             return
         next_course, next_sub = next_info
+        needs_audio = self._needs_audio(next_sub)
+        # Transcript-only mode has no PPT OCR stage, so only the audio
+        # prefetch is useful.
+        if config.TRANSCRIPT_ONLY:
+            if needs_audio:
+                self._scheduler.audio_downloader.schedule(
+                    self._client, next_course, next_sub,
+                )
+            return
         # Image prefetch is always useful; the audio download — a full
         # ffmpeg pull of the lecture — only when the next lecture will
         # actually be ASR-transcribed.  Both are idempotent so repeated
@@ -197,7 +237,7 @@ class LectureRunner:
         # until a download slot frees.
         self._scheduler.prefetch_lecture(
             self._client, next_course, next_sub,
-            audio=self._needs_audio(next_sub),
+            audio=needs_audio,
         )
 
     def _needs_audio(self, sub_id: str) -> bool:

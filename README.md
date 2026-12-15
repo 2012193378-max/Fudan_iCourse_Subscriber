@@ -20,6 +20,14 @@
 
 邮件包含专业排版的 Markdown 渲染内容（含 LaTeX 公式渲染）。如果老师提到了作业、考试、签到、组队等重要课程事项，会在笔记开头醒目标注。
 
+## 仅转录模式（当前默认）
+
+本仓库当前默认开启 `TRANSCRIPT_ONLY=1`：只对每节课做完整的语音转写（ASR），把整节课的转录文本写入 `lectures.transcript`，**跳过 PPT 截图 OCR、AI 摘要和邮件推送**。因此不需要配置任何 LLM API Key 和 SMTP 信息。
+
+- `check.yml` 与 `single_run.yml` 已设置 `TRANSCRIPT_ONLY: "1"`；本地运行可在 `.env` 中设置 `TRANSCRIPT_ONLY=1`。
+- 转录结果在前端课程详情页的「转录」标签查看（无摘要时默认直接打开转录页）。
+- 如需恢复 语音 + PPT OCR + AI 摘要 + 邮件 的完整流程，将上述环境变量改为 `TRANSCRIPT_ONLY=0` 即可，其余代码路径保持原样。
+
 
 ## 快速部署（5 分钟）
 

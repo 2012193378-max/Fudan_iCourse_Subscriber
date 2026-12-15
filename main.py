@@ -308,9 +308,15 @@ def run():
     if corrected:
         print(f"  [Date] Synced {corrected} lecture date(s) from sub_title", flush=True)
     transcriber = Transcriber()
-    summarizer = Summarizer() if config.COURSE_IDS else None
+    # 仅转录模式不需要 LLM，也不要求配置任何模型 API Key。
+    summarizer = (
+        Summarizer()
+        if (config.COURSE_IDS and not config.TRANSCRIPT_ONLY)
+        else None
+    )
     emailer = Emailer() if (
-        config.SMTP_EMAIL and config.SMTP_PASSWORD
+        (not config.TRANSCRIPT_ONLY)
+        and config.SMTP_EMAIL and config.SMTP_PASSWORD
     ) else None
 
     vpn = login_with_retry()
@@ -338,7 +344,13 @@ def run():
     finally:
         scheduler.shutdown()
 
-    _send_email(emailer, db, reporter, email_items)
+    if config.TRANSCRIPT_ONLY:
+        reporter.info(
+            "\n[Transcript-only mode] Skipping email delivery — "
+            "transcripts are stored in the database."
+        )
+    else:
+        _send_email(emailer, db, reporter, email_items)
     reporter.run_footer()
 
 

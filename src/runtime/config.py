@@ -179,6 +179,14 @@ USE_OFFICIAL_TRANSCRIPT = (
     in ("1", "true", "yes")
 )
 
+# 仅转录模式（默认开启）：跳过 PPT OCR、AI 摘要与邮件推送，
+# 只把整节课的语音转录（lectures.transcript）写入数据库。
+# 设为 "0" / "false" / "no" 可恢复完整的 OCR + 摘要 + 邮件流程。
+TRANSCRIPT_ONLY = (
+    os.environ.get("TRANSCRIPT_ONLY", "1").strip().lower()
+    not in ("0", "false", "no")
+)
+
 # 监控的课程 ID 列表
 COURSE_IDS = [
     c.strip()

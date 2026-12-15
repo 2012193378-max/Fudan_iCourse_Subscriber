@@ -390,7 +390,11 @@ document.addEventListener("alpine:init", () => {
             this.lectures = ICS.db.getLectures(cid);
           }
         }
-        this.detailView = params.detailView ?? "summary";
+        // Transcript-only lectures have no summary: open straight on the
+        // transcript tab instead of showing an empty summary view.
+        var hasSummary = !!(this.currentLecture && String(this.currentLecture.summary || "").trim());
+        var hasTranscript = !!(this.currentLecture && String(this.currentLecture.transcript || "").trim());
+        this.detailView = params.detailView ?? ((!hasSummary && hasTranscript) ? "transcript" : "summary");
       }
       this.view = view;
       if (view !== "lectures") this.exportDialogOpen = false;
